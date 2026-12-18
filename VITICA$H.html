@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1a14">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<title>VITICA$H</title>
+<style>
+:root{--bg:#0f1a14;--card:#182720;--card2:#1f3329;--tx:#eaf3ee;--mut:#8fa89a;--ac:#22c55e;--warn:#f59e0b;--bad:#f87171;--bd:#2a4538}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.35 system-ui,sans-serif}
+#app{max-width:560px;margin:0 auto;padding:12px 12px 96px}
+h1{font-size:20px;margin:6px 0 10px}
+h2{font-size:16px;margin:14px 0 6px;color:var(--mut)}
+hr{border:0;border-top:1px solid var(--bd);margin:8px 0}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px;margin:8px 0}
+.row{display:flex;gap:8px;align-items:center}
+.sp{justify-content:space-between}
+.wrap{flex-wrap:wrap}
+input,select,textarea{width:100%;background:var(--card2);color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:12px;font-size:17px;min-width:0}
+button,.btn{background:var(--card2);color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:12px 14px;font-size:16px;white-space:nowrap;cursor:pointer;display:inline-block}
+button.p{background:var(--ac);color:#04210f;border:0;font-weight:700}
+button.on{background:var(--ac);color:#04210f;border:0;font-weight:700}
+button.d{color:var(--bad)}
+.mut{color:var(--mut);font-size:14px}
+.bad{color:var(--bad)}.ok{color:var(--ac)}.warn{color:var(--warn)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#0b130e;border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;border:0;border-radius:0;background:none;padding:14px 2px;font-size:14px}
+nav button.on{background:none;color:var(--ac)}
+.chip{display:inline-block;background:var(--card2);border:1px solid var(--bd);border-radius:8px;padding:4px 8px;margin:3px 3px 3px 0;font-size:15px}
+.it input{padding:10px}
+.it.unsure input{border-color:var(--warn);background:#3a2f10}
+.grid{display:grid;grid-template-columns:repeat(10,1fr);gap:3px}
+.cell{background:var(--card2);border-radius:6px;padding:3px 0;text-align:center;font-size:11px;min-height:40px;overflow:hidden}
+.cell b{display:block;font-size:10px;color:var(--mut);font-weight:600}
+.stat{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat div{background:var(--card2);border-radius:10px;padding:8px}
+.stat b{display:block;font-size:19px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:4px 2px;text-align:left}
+th{color:var(--mut);font-weight:600}
+#toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#000e;border:1px solid var(--bd);padding:10px 16px;border-radius:20px;display:none;z-index:20;max-width:90%;text-align:center}
+#ov{display:none;position:fixed;inset:0;background:#000d;z-index:30;align-items:center;justify-content:center}
+#ov img{max-width:100%;max-height:100%}
+summary{padding:8px 0;color:var(--mut)}
+</style></head><body>
+<div id="app"></div><div id="toast"></div><div id="ov" onclick="this.style.display='none'"></div>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=(n,l=2)=>String(n).padStart(l,'0');
+const ymd=(d=new Date())=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const addDays=(s,k)=>{const [y,m,d]=s.split('-').map(Number);return ymd(new Date(y,m-1,d+k));};
+const money=n=>Number(n||0).toLocaleString('es',{maximumFractionDigits:2});
+const guessDraw=()=>new Date().getHours()<16?'D':'N';
+const drawName=d=>d==='D'?'Día':'Noche';
+const p2=n=>pad(n,2);
+
+/* ---------- Estado ---------- */
+const KEY='loteria_v1';
+const DEF=()=>({clients:[],tickets:[],results:{},settings:{mult:80,apiKey:'',model:'gemini-2.5-flash',wa:''},seq:{c:0,t:0},lastBackup:null});
+let S;
+try{S=Object.assign(DEF(),JSON.parse(localStorage.getItem(KEY)||'{}'));S.settings=Object.assign(DEF().settings,S.settings);}catch(e){S=DEF();}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){alert('No se pudo guardar: almacenamiento lleno. Haz una copia de seguridad y libera espacio.');}}
+if(!S.v2){S.tickets.forEach(t=>t.items.forEach(i=>{if(i.n===100)i.n=0;}));Object.values(S.results).forEach(r=>{if(r.n===100)r.n=0;});S.v2=1;save();}
+let V={tab:'jugadas',date:ymd(),draw:'all',cid:null,tid:null,cq:'',cdebt:false,cr:'all'};
+let D=null;try{D=JSON.parse(localStorage.getItem('loteria_draft')||'null');}catch(e){}
+let draftPhoto=null;
+function saveDraft(){try{if(D)localStorage.setItem('loteria_draft',JSON.stringify(D));else localStorage.removeItem('loteria_draft');}catch(e){}}
+
+/* ---------- Fotos (IndexedDB) ---------- */
+const idb=new Promise((res,rej)=>{try{const r=indexedDB.open('loteria_photos',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}catch(e){rej(e);}});
+async function putPhoto(id,b){const db=await idb;return new Promise((res,rej)=>{const tx=db.transaction('p','readwrite');tx.objectStore('p').put(b,id);tx.oncomplete=res;tx.onerror=()=>rej(tx.error);});}
+async function getPhoto(id){const db=await idb;return new Promise((res,rej)=>{const q=db.transaction('p').objectStore('p').get(id);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});}
+async function delPhoto(id){try{const db=await idb;return new Promise(res=>{const tx=db.transaction('p','readwrite');tx.objectStore('p').delete(id);tx.oncomplete=res;tx.onerror=res;});}catch(e){}}
+function resize(blob,max,q){return new Promise((res,rej)=>{const u=URL.createObjectURL(blob),im=new Image();im.onload=()=>{const s=Math.min(1,max/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?res(b):rej(new Error('img')),'image/jpeg',q);};im.onerror=()=>rej(new Error('img'));im.src=u;});}
+const b64=blob=>new Promise((res,rej)=>{const f=new FileReader();f.onload=()=>res(String(f.result).split(',')[1]);f.onerror=rej;f.readAsDataURL(blob);});
+
+/* ---------- Lógica ---------- */
+const total=t=>t.items.reduce((a,i)=>a+i.amt,0);
+const cl=id=>S.clients.find(c=>c.id===id);
+const tk=id=>S.tickets.find(t=>t.id===id);
+const resKey=(d,dr)=>d+'|'+dr;
+const prizeOf=t=>{const r=S.results[resKey(t.date,t.draw)];if(!r)return null;return t.items.filter(i=>i.n===r.n).reduce((a,i)=>a+i.amt*r.mult,0);};
+const debtOf=t=>Math.max(0,total(t)-t.paid);
+const cdebt=id=>S.tickets.filter(t=>t.clientId===id).reduce((a,t)=>a+debtOf(t),0);
+function gridTotals(tks){const g=Array(100).fill(0),c=Array(100).fill(0);tks.forEach(t=>t.items.forEach(i=>{g[i.n]+=i.amt;c[i.n]++;}));return {g,c};}
+function parsePlays(text){
+  const items=[],bad=[];
+  const push=(n,a,raw)=>{if(Number.isInteger(n)&&n>=0&&n<=99&&a>0)items.push({n,amt:a});else bad.push(raw);};
+  for(const raw of String(text).split(/\n|;/)){
+    const line=raw.trim().toLowerCase();if(!line)continue;
+    const kw=line.match(/^([\d\s,.\-y]+?)\s*(?:x|por|a|@)\s*\$?(\d+(?:\.\d+)?)$/);
+    if(kw){const a=+kw[2];(kw[1].match(/\d+/g)||[]).forEach(n=>push(+n,a,raw));continue;}
+    const nums=line.match(/\d+(?:\.\d+)?/g)||[];
+    if(nums.length>=2&&nums.length%2===0){for(let i=0;i<nums.length;i+=2)push(+nums[i],+nums[i+1],raw);}
+    else bad.push(raw);
+  }
+  return {items,bad};
+}
+function cstats(tks){
+  const m={};let played=0,paid=0,debt=0;
+  tks.forEach(t=>{played+=total(t);paid+=t.paid;debt+=debtOf(t);const r=S.results[resKey(t.date,t.draw)];
+    t.items.forEach(i=>{const o=m[i.n]||(m[i.n]={n:i.n,c:0,amt:0,won:0});o.c++;o.amt+=i.amt;if(r&&r.n===i.n)o.won+=i.amt*r.mult;});});
+  const arr=Object.values(m);
+  return {played,paid,debt,prize:arr.reduce((a,o)=>a+o.won,0),arr};
+}
+const topN=(arr,k,n=5)=>arr.filter(o=>o[k]>0).sort((a,b)=>b[k]-a[k]||a.n-b.n).slice(0,n);
+
+/* ---------- UI helpers ---------- */
+let tt;function toast(m){const e=$('#toast');e.textContent=m;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',3200);}
+function go(tab,o){if(tab==='resumen'&&V.draw==='all')V.draw=guessDraw();Object.assign(V,{tab},o||{});render();scrollTo(0,0);}
+function render(){
+  const v={jugadas:viewJugadas,nuevo:viewNuevo,ticket:viewTicket,clientes:viewClientes,cliente:viewCliente,resumen:viewResumen,config:viewConfig}[V.tab]||viewJugadas;
+  const tabOf={nuevo:'jugadas',ticket:'jugadas',cliente:'clientes'}[V.tab]||V.tab;
+  const nb=(t,l)=>`<button class="${tabOf===t?'on':''}" onclick="go('${t}')">${l}</button>`;
+  $('#app').innerHTML=v()+`<nav>${nb('jugadas','🧾 Jugadas')}${nb('clientes','👥 Clientes')}${nb('resumen','📊 Resumen')}${nb('config','⚙ Config')}</nav>`;
+  if(V.tab==='nuevo'){paintItems();paintPhoto();}
+  if(V.tab==='clientes')paintClients();
+}
+function showPhoto(id){getPhoto(id).then(b=>{if(!b)return toast('Foto no disponible');$('#ov').innerHTML='<img src="'+URL.createObjectURL(b)+'">';$('#ov').style.display='flex';});}
+function chips(opts,cur,fn){return `<div class="row wrap" style="margin:6px 0">${opts.map(([v,l])=>`<button class="${cur===v?'on':''}" onclick="${fn}('${v}')">${l}</button>`).join('')}</div>`;}
+
+/* ---------- Jugadas ---------- */
+function setDate(k){V.date=addDays(V.date,k);render();}
+function setDraw(d){V.draw=d;render();}
+function selTickets(){return S.tickets.filter(t=>t.date===V.date&&(V.draw==='all'||t.draw===V.draw));}
+function viewJugadas(){
+  const tks=selTickets().sort((a,b)=>b.createdAt-a.createdAt);
+  const sold=tks.reduce((a,t)=>a+total(t),0),paid=tks.reduce((a,t)=>a+t.paid,0),debt=tks.reduce((a,t)=>a+debtOf(t),0);
+  const old=!S.lastBackup||Date.now()-S.lastBackup>864e5;
+  const dr=D&&D.items&&D.items.length;
+  return `<h1><img src="icon-192.png" alt="" style="height:36px;width:36px;border-radius:9px;vertical-align:middle;margin-right:8px">VITICA$H</h1>
+  ${S.tickets.length&&old?`<div class="card warn" onclick="go('config')">⚠ Haz la copia de seguridad de hoy (Config)</div>`:''}
+  <button class="p" style="width:100%" onclick="startNew()">${dr?'▶ Continuar jugada sin guardar':'＋ Nueva jugada'}</button>
+  <div class="row" style="margin-top:10px"><button onclick="setDate(-1)">‹</button><input type="date" value="${V.date}" onchange="V.date=this.value;render()"><button onclick="setDate(1)">›</button></div>
+  ${chips([['all','Todas'],['D','☀ Día'],['N','🌙 Noche']],V.draw,'setDraw')}
+  <div class="stat"><div>Vendido<b>${money(sold)}</b></div><div>Cobrado<b class="ok">${money(paid)}</b></div><div>Jugadas<b>${tks.length}</b></div><div>Deben<b class="${debt>0?'bad':''}">${money(debt)}</b></div></div>
+  ${tks.map(t=>{const c=cl(t.clientId),pz=prizeOf(t);return `<div class="card" onclick="openTicket('${t.id}')"><div class="row sp"><b>${esc(c?c.id+' · '+c.name:'?')}</b><b>${money(total(t))}</b></div>
+   <div class="mut">${drawName(t.draw)} · ${t.items.length} números · ${debtOf(t)>0?`<span class="bad">debe ${money(debtOf(t))}</span>`:'<span class="ok">pagado</span>'}${pz>0?` · <span class="warn">🏆 premio ${money(pz)}${t.prizePaid?' (pagado)':''}</span>`:''}</div></div>`;}).join('')||'<p class="mut">No hay jugadas en esta fecha.</p>'}`;
+}
+function openTicket(id){go('ticket',{tid:id});}
+
+/* ---------- Nueva jugada ---------- */
+function newDraft(){D={clientId:'',draw:guessDraw(),date:ymd(),items:[],paid:0,editId:null,photoId:null,amt:''};draftPhoto=null;saveDraft();}
+function startNew(){if(!D)newDraft();go('nuevo');}
+function cancelDraft(){if(D&&D.items.length&&!confirm('¿Descartar esta jugada sin guardar?'))return;D=null;draftPhoto=null;saveDraft();go('jugadas');}
+function setD(d){D.draw=d;saveDraft();render();}
+function mkClient(inDraft){
+  const name=prompt('Nombre del cliente:');if(!name||!name.trim())return;
+  const c={id:'C'+pad(++S.seq.c,3),name:name.trim()};S.clients.push(c);save();
+  if(inDraft){D.clientId=c.id;saveDraft();}
+  toast('Cliente '+c.id+' creado');render();
+}
+function viewNuevo(){
+  if(!D)newDraft();
+  const opts=S.clients.map(c=>`<option value="${c.id}" ${c.id===D.clientId?'selected':''}>${c.id} · ${esc(c.name)}</option>`).join('');
+  return `<h1>${D.editId?'Editar jugada':'Nueva jugada'}</h1>
+  <details class="card" open><summary>📥 Pegar mensaje de un cliente</summary><textarea id="cmsg" rows="5" placeholder="Pega aquí el mensaje que mandó el cliente"></textarea><button class="p" style="margin-top:6px;width:100%" onclick="readClientMsg()">Leer mensaje</button></details>
+  <div class="card"><div class="row"><select onchange="D.clientId=this.value;saveDraft()"><option value="">— Cliente —</option>${opts}</select><button onclick="mkClient(true)">＋</button></div>
+   <div class="row" style="margin-top:8px"><button style="flex:1" class="${D.draw==='D'?'on':''}" onclick="setD('D')">☀ Día</button><button style="flex:1" class="${D.draw==='N'?'on':''}" onclick="setD('N')">🌙 Noche</button></div>
+   <input type="date" style="margin-top:8px" value="${D.date}" onchange="D.date=this.value;saveDraft()"></div>
+  <div class="card"><div class="row"><input id="n" type="number" inputmode="numeric" placeholder="Número" enterkeyhint="next" onkeydown="if(event.key==='Enter'){event.preventDefault();$('#a').focus()}">
+   <input id="a" type="number" inputmode="decimal" placeholder="Monto" value="${esc(D.amt)}" enterkeyhint="done" oninput="D.amt=this.value;saveDraft()" onkeydown="if(event.key==='Enter'){event.preventDefault();addItem()}">
+   <button class="p" onclick="addItem()">＋</button></div>
+   <details><summary>Escribir varias de golpe</summary><textarea id="bulk" rows="4" placeholder="23 5&#10;45 10&#10;7 12 33 x 10"></textarea><button style="margin-top:6px" onclick="bulkAdd()">Procesar</button><div class="mut">Una por línea: "número monto". O varios números con "x monto".</div></details>
+   <div class="row" style="margin-top:8px"><label class="btn">📷 Foto del papel<input type="file" accept="image/*" hidden onchange="pickPhoto(this)"></label><button onclick="scanPhoto()">🤖 Leer foto</button></div><div id="phv"></div></div>
+  <div class="card"><div id="items"></div></div>
+  <div class="card"><div class="row sp"><b>Total a cobrar</b><b id="tot"></b></div>
+   <div class="row" style="margin-top:8px"><input id="paid" type="number" inputmode="decimal" placeholder="Cuánto pagó" value="${D.paid||''}" oninput="D.paid=+this.value||0;saveDraft();updDebt()"><button onclick="D.paid=total(D);$('#paid').value=D.paid;saveDraft();updDebt()">Todo</button><button onclick="D.paid=0;$('#paid').value='';saveDraft();updDebt()">Nada</button></div>
+   <div class="row sp" style="margin-top:6px"><span class="mut">Debe</span><b id="debt"></b></div></div>
+  <div class="row"><button onclick="cancelDraft()">Cancelar</button><button class="p" style="flex:1" onclick="saveTicket()">Guardar</button></div>`;
+}
+function updDebt(){const tt=total(D),d=Math.max(0,tt-(+D.paid||0));$('#tot').textContent=money(tt);const e=$('#debt');e.textContent=money(d);e.className=d>0?'bad':'ok';}
+function paintItems(){
+  const el=$('#items');if(!el)return;
+  el.innerHTML=(D.items.length?`<div class="mut" style="margin-bottom:4px">${D.items.length} números${D.items.some(i=>i.u)?' · <span class="warn">revisa los amarillos</span>':''}</div>`+D.items.map((i,k)=>`<div class="row it ${i.u?'unsure':''}" style="margin:4px 0"><input type="number" inputmode="numeric" value="${i.n}" onchange="editItem(${k},'n',this.value)"><input type="number" inputmode="decimal" value="${i.amt}" onchange="editItem(${k},'amt',this.value)"><button class="d" onclick="delItem(${k})">✕</button></div>`).join(''):'<div class="mut">Sin números todavía</div>');
+  updDebt();
+}
+function parseClientMsg(text){
+  const g=k=>{const m=text.match(new RegExp('^\\s*'+k+'\\s*:\\s*(.+)$','im'));return m?m[1].trim():'';};
+  const fecha=g('Fecha'),tir=g('Tirada').toLowerCase().replace(/[^a-záéíóú]/g,''),items=[];
+  text.split(/\n/).forEach(l=>{const m=l.trim().match(/^(\d{1,2})\s*[x×]\s*(\d+(?:[.,]\d+)?)$/i);if(m)items.push({n:+m[1],amt:+m[2].replace(',','.')});});
+  const tm=text.match(/^\s*Total\s*:\s*\$?\s*(\d+(?:[.,]\d+)?)/im);
+  return {name:g('Cliente'),date:/^\d{4}-\d{2}-\d{2}$/.test(fecha)?fecha:'',draw:tir.startsWith('n')?'N':tir.startsWith('d')?'D':'',items,total:tm?+tm[1].replace(',','.'):null};
+}
+function readClientMsg(){
+  const r=parseClientMsg($('#cmsg').value);
+  if(!r.items.length){toast('No encontré jugadas en ese mensaje');return;}
+  if(r.name){
+    let c=S.clients.find(c=>c.id.toLowerCase()===r.name.toLowerCase()||c.name.toLowerCase()===r.name.toLowerCase());
+    if(!c&&confirm('Cliente nuevo: "'+r.name+'". ¿Crearlo?')){c={id:'C'+pad(++S.seq.c,3),name:r.name};S.clients.push(c);save();}
+    if(c)D.clientId=c.id;
+  }
+  if(r.date)D.date=r.date;if(r.draw)D.draw=r.draw;
+  D.items.push(...r.items);saveDraft();render();
+  const t=total({items:r.items});
+  toast(r.total!=null&&Math.abs(r.total-t)>0.001?'⚠ El cliente puso total '+money(r.total)+' pero la suma es '+money(t):r.items.length+' jugadas cargadas. Revisa y guarda');
+}
+function addItem(){
+  const nv=$('#n').value.trim(),n=+nv,a=+$('#a').value;
+  if(nv===''||!(Number.isInteger(n)&&n>=0&&n<=99)){toast('El número va del 00 al 99');$('#n').focus();return;}
+  if(!(a>0)){toast('Pon el monto');$('#a').focus();return;}
+  D.items.push({n,amt:a});D.amt=$('#a').value;$('#n').value='';saveDraft();paintItems();$('#n').focus();
+}
+function bulkAdd(){
+  const r=parsePlays($('#bulk').value);
+  D.items.push(...r.items);saveDraft();$('#bulk').value=r.bad.join('\n');paintItems();
+  toast(r.bad.length?`${r.items.length} añadidas. ${r.bad.length} líneas no se entendieron (quedaron en la caja)`:`${r.items.length} añadidas`);
+}
+function editItem(k,f,v){
+  const empty=String(v).trim()==='';v=+v;const ok=!empty&&(f==='n'?(Number.isInteger(v)&&v>=0&&v<=99):v>0);
+  if(!ok){toast(f==='n'?'El número va del 00 al 99':'Monto inválido');paintItems();return;}
+  D.items[k][f]=v;delete D.items[k].u;saveDraft();paintItems();
+}
+function delItem(k){D.items.splice(k,1);saveDraft();paintItems();}
+async function pickPhoto(inp){
+  const f=inp.files[0];if(!f)return;
+  try{draftPhoto=await resize(f,1600,0.8);paintPhoto();toast('Foto lista');}catch(e){toast('No se pudo leer la foto');}
+}
+async function paintPhoto(){
+  const el=$('#phv');if(!el)return;
+  let b=draftPhoto;if(!b&&D.photoId){try{b=await getPhoto(D.photoId);}catch(e){}}
+  if(!b){el.innerHTML='';return;}
+  const u=URL.createObjectURL(b);
+  el.innerHTML=`<img src="${u}" style="height:90px;border-radius:8px;margin-top:8px" onclick="$('#ov').innerHTML='<img src=&quot;${u}&quot;>';$('#ov').style.display='flex'">`;
+}
+const PROMPT=`Esta imagen es un papel escrito a mano con jugadas de lotería. Cada jugada es un número del 00 al 99 (dos dígitos) y la cantidad de dinero apostada a ese número. Extrae todas las jugadas. Si una cantidad aplica a varios números (por ejemplo "5 12 33 a 10"), repítela para cada número. Responde SOLO con JSON: {"jugadas":[{"n":número,"monto":cantidad,"dudosa":true|false}]}. Pon dudosa=true cuando no estés seguro de lo escrito. No inventes jugadas que no se vean.`;
+async function scanPhoto(){
+  if(!S.settings.apiKey){toast('Falta la llave de Gemini (Config)');return;}
+  if(!navigator.onLine){toast('Sin internet: escribe las jugadas a mano');return;}
+  let b=draftPhoto;if(!b&&D.photoId){try{b=await getPhoto(D.photoId);}catch(e){}}
+  if(!b){toast('Primero toma o escoge la foto');return;}
+  toast('Leyendo foto…');
+  try{
+    const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(S.settings.model)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':S.settings.apiKey},
+      body:JSON.stringify({contents:[{parts:[{text:PROMPT},{inline_data:{mime_type:'image/jpeg',data:await b64(b)}}]}],generationConfig:{temperature:0,responseMimeType:'application/json'}})});
+    if(!r.ok){let m='';try{m=((await r.json()).error||{}).message||'';}catch(e){}
+      toast(/location/i.test(m)?'Google no ofrece esta función desde tu ubicación. No es problema de la llave.':r.status===429?'Límite de uso de Gemini alcanzado: intenta más tarde':r.status===404?'No se encontró el modelo. Revisa el nombre en Config':(/api key/i.test(m)||r.status===401||r.status===403)?'La llave de Gemini no es válida':'Error de Gemini ('+r.status+')');return;}
+    const j=await r.json();let txt=j.candidates&&j.candidates[0]&&j.candidates[0].content.parts.map(p=>p.text||'').join('')||'';
+    txt=txt.replace(/^```(?:json)?|```$/g,'').trim();
+    const arr=(JSON.parse(txt).jugadas||[]);let n=0;
+    arr.forEach(p=>{const num=(p.n==null||p.n==='')?NaN:+p.n,amt=+p.monto,okn=Number.isInteger(num)&&num>=0&&num<=99;
+      D.items.push({n:okn?num:0,amt:amt>0?amt:1,u:!!p.dudosa||!okn||!(amt>0)});n++;});
+    saveDraft();paintItems();toast(`${n} leídas. Compáralas con el papel antes de guardar`);
+  }catch(e){toast('No se pudo leer la foto. Escríbelas a mano.');}
+}
+async function saveTicket(){
+  if(!D.clientId){toast('Escoge el cliente');return;}
+  if(!D.items.length){toast('No hay números');return;}
+  const items=D.items.map(({n,amt})=>({n,amt})),paid=Math.max(0,+D.paid||0);let t;
+  if(D.editId){t=tk(D.editId);Object.assign(t,{clientId:D.clientId,draw:D.draw,date:D.date,items,paid});}
+  else{t={id:'T'+(++S.seq.t),clientId:D.clientId,draw:D.draw,date:D.date,items,paid,createdAt:Date.now(),prizePaid:false,photoId:null};S.tickets.push(t);}
+  if(draftPhoto){try{const pid=t.photoId||('P'+t.id);await putPhoto(pid,await resize(draftPhoto,1000,0.6));t.photoId=pid;}catch(e){toast('Guardada, pero la foto no se pudo guardar');}}
+  save();const date=t.date;D=null;draftPhoto=null;saveDraft();toast('Guardado ✔');go('jugadas',{date,draw:'all'});
+}
+
+/* ---------- Detalle de jugada ---------- */
+function viewTicket(){
+  const t=tk(V.tid);if(!t){V.tab='jugadas';return viewJugadas();}
+  const c=cl(t.clientId),tt=total(t),debt=debtOf(t),r=S.results[resKey(t.date,t.draw)],pz=prizeOf(t);
+  return `<div class="row sp"><button onclick="go('jugadas')">‹ Atrás</button><span class="mut">${t.id}</span></div>
+  <div class="card"><b>${esc(c?c.id+' · '+c.name:'?')}</b><div class="mut">${t.date} · ${drawName(t.draw)}</div>
+   <div style="margin:8px 0">${t.items.map(i=>`<span class="chip"><b>${p2(i.n)}</b> × ${money(i.amt)}</span>`).join('')}</div><hr>
+   <div class="row sp"><span>Total</span><b>${money(tt)}</b></div><div class="row sp"><span>Pagado</span><b>${money(t.paid)}</b></div>
+   <div class="row sp"><span>Debe</span><b class="${debt>0?'bad':'ok'}">${money(debt)}</b></div></div>
+  ${r?`<div class="card">Salió el <b>${p2(r.n)}</b>${r.raw&&r.raw.length===3?' (Cash 3: '+r.raw+')':''} (paga a ${r.mult}): ${pz>0?`<b class="warn">🏆 premio ${money(pz)}</b><div class="row" style="margin-top:6px"><button onclick="togglePrize()">${t.prizePaid?'✔ Premio pagado (deshacer)':'Marcar premio pagado'}</button></div>`:'sin premio'}</div>`:''}
+  <div class="card"><div class="row"><input id="pay" type="number" inputmode="decimal" placeholder="Abonar"><button class="p" onclick="addPay()">Abonar</button></div>
+   <div class="row" style="margin-top:8px"><button onclick="payAll()" style="flex:1">Pagó todo</button><button onclick="unpay()" style="flex:1">Quitar pagos</button></div></div>
+  ${t.photoId?`<button onclick="showPhoto('${t.photoId}')" style="width:100%;margin-bottom:8px">🖼 Ver foto del papel</button>`:''}
+  <div class="row"><button style="flex:1" onclick="editTicket()">Editar</button><button class="d" style="flex:1" onclick="delTicket()">Borrar</button></div>`;
+}
+function addPay(){const v=+$('#pay').value;if(!(v>0)){toast('Pon la cantidad');return;}tk(V.tid).paid+=v;save();render();}
+function payAll(){const t=tk(V.tid);t.paid=total(t);save();render();}
+function unpay(){tk(V.tid).paid=0;save();render();}
+function togglePrize(){const t=tk(V.tid);t.prizePaid=!t.prizePaid;save();render();}
+function editTicket(){const t=tk(V.tid);D={clientId:t.clientId,draw:t.draw,date:t.date,items:t.items.map(i=>({...i})),paid:t.paid,editId:t.id,photoId:t.photoId,amt:''};draftPhoto=null;saveDraft();go('nuevo');}
+function delTicket(){if(!confirm('¿Borrar esta jugada? No se puede deshacer.'))return;const t=tk(V.tid);if(t.photoId)delPhoto(t.photoId);S.tickets=S.tickets.filter(x=>x.id!==t.id);save();go('jugadas');}
+
+/* ---------- Clientes ---------- */
+function paintClients(){
+  const el=$('#clist');if(!el)return;const q=V.cq.toLowerCase();
+  el.innerHTML=S.clients.filter(c=>(c.id+' '+c.name).toLowerCase().includes(q)&&(!V.cdebt||cdebt(c.id)>0)).map(c=>{const d=cdebt(c.id);return `<div class="card row sp" onclick="openClient('${c.id}')"><span><b>${c.id}</b> · ${esc(c.name)}</span>${d>0?`<span class="bad">debe ${money(d)}</span>`:''}</div>`;}).join('')||'<p class="mut">Sin clientes.</p>';
+}
+function viewClientes(){
+  return `<h1>Clientes</h1><div class="row"><input placeholder="Buscar por nombre o ID" value="${esc(V.cq)}" oninput="V.cq=this.value;paintClients()"><button class="p" onclick="mkClient(false)">＋</button></div>
+  <div class="row" style="margin:8px 0"><button class="${V.cdebt?'on':''}" onclick="V.cdebt=!V.cdebt;render()">Solo con deuda</button><span class="mut">Deuda total: <b class="bad">${money(S.clients.reduce((a,c)=>a+cdebt(c.id),0))}</b></span></div><div id="clist"></div>`;
+}
+function openClient(id){go('cliente',{cid:id,cr:'all'});}
+function setCr(v){V.cr=v;render();}
+function viewCliente(){
+  const c=cl(V.cid);if(!c){V.tab='clientes';return viewClientes();}
+  const all=S.tickets.filter(t=>t.clientId===c.id),st=cstats(all),td=ymd();
+  const f={hoy:t=>t.date===td,ayer:t=>t.date===addDays(td,-1),sem:t=>t.date===addDays(td,-7),'7d':t=>t.date>addDays(td,-7)&&t.date<=td,all:()=>true}[V.cr];
+  const list=all.filter(f).sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt-a.createdAt);
+  const tbl=(rows,fmt)=>rows.length?`<table>${rows.map(o=>`<tr><td><b>${p2(o.n)}</b></td><td>${fmt(o)}</td></tr>`).join('')}</table>`:'<div class="mut">—</div>';
+  return `<div class="row sp"><button onclick="go('clientes')">‹ Atrás</button><button onclick="renameClient()">✏ Nombre</button></div>
+  <h1>${c.id} · ${esc(c.name)}</h1>
+  <div class="stat"><div>Ha jugado<b>${money(st.played)}</b></div><div>Ha pagado<b class="ok">${money(st.paid)}</b></div><div>Debe<b class="${st.debt>0?'bad':''}">${money(st.debt)}</b></div><div>Premios ganados<b class="warn">${money(st.prize)}</b></div></div>
+  <h2>Números más jugados (veces)</h2><div class="card">${tbl(topN(st.arr,'c'),o=>o.c+' veces · '+money(o.amt))}</div>
+  <h2>Números con más dinero puesto</h2><div class="card">${tbl(topN(st.arr,'amt'),o=>money(o.amt))}</div>
+  <h2>Números que más le han pagado</h2><div class="card">${tbl(topN(st.arr,'won'),o=>money(o.won))}</div>
+  <h2>Historial</h2>${chips([['hoy','Hoy'],['ayer','Ayer'],['sem','Hace 1 semana'],['7d','7 días'],['all','Todo']],V.cr,'setCr')}
+  ${list.map(t=>`<div class="card" onclick="openTicket('${t.id}')"><div class="row sp"><b>${t.date} · ${drawName(t.draw)}</b><b>${money(total(t))}</b></div><div>${t.items.map(i=>`<span class="chip">${p2(i.n)}×${money(i.amt)}</span>`).join('')}</div><div class="mut">${debtOf(t)>0?`<span class="bad">debe ${money(debtOf(t))}</span>`:'<span class="ok">pagado</span>'}</div></div>`).join('')||'<p class="mut">Sin jugadas en este período.</p>'}`;
+}
+function renameClient(){const c=cl(V.cid),n=prompt('Nombre del cliente:',c.name);if(n&&n.trim()){c.name=n.trim();save();render();}}
+
+/* ---------- Resumen ---------- */
+function setResult(){
+  const raw=$('#res').value.trim();if(!/^\d{1,3}$/.test(raw)){toast('Escribe el Cash 3 (ej. 599) o solo los 2 últimos dígitos');return;}
+  S.results[resKey(V.date,V.draw)]={n:+raw.slice(-2),raw,mult:+S.settings.mult||80};save();render();
+}
+function clearResult(){delete S.results[resKey(V.date,V.draw)];save();render();}
+function viewResumen(){
+  const tks=selTickets(),{g}=gridTotals(tks),max=Math.max(1,...g);
+  const sold=tks.reduce((a,t)=>a+total(t),0),paid=tks.reduce((a,t)=>a+t.paid,0);
+  const one=V.draw!=='all',r=one?S.results[resKey(V.date,V.draw)]:null,mult=+S.settings.mult||80;
+  const winners=r?tks.map(t=>({t,p:prizeOf(t)})).filter(x=>x.p>0):[];
+  const risk=one&&!r?g.map((v,n)=>({n,v:v*mult})).filter(o=>o.v>0).sort((a,b)=>b.v-a.v).slice(0,5):[];
+  const name=V.date+' · '+(one?drawName(V.draw):'Día y noche');
+  return `<h1>Resumen</h1>
+  <div class="row"><button onclick="setDate(-1)">‹</button><input type="date" value="${V.date}" onchange="V.date=this.value;render()"><button onclick="setDate(1)">›</button></div>
+  ${chips([['D','☀ Día'],['N','🌙 Noche'],['all','Ambas']],V.draw,'setDraw')}
+  <div class="stat"><div>Total jugado<b>${money(sold)}</b></div><div>Cobrado<b class="ok">${money(paid)}</b></div><div>Jugadas<b>${tks.length}</b></div><div>Números con jugada<b>${g.filter(v=>v>0).length}</b></div></div>
+  <div class="card"><div class="grid">${g.map((v,i)=>`<div class="cell" style="${v?`background:rgba(34,197,94,${(.2+.6*v/max).toFixed(2)})`:''}"><b>${p2(i)}</b>${v?money(v):''}</div>`).join('')}</div></div>
+  <div class="row"><button style="flex:1" class="p" onclick="shareImg()">📤 Compartir foto</button><button style="flex:1" onclick="shareCsv()">📄 CSV</button></div>
+  ${risk.length?`<h2>Si sale… (paga a ${mult})</h2><div class="card"><table>${risk.map(o=>`<tr><td><b>${p2(o.n)}</b></td><td>pagas ${money(o.v)}</td></tr>`).join('')}</table></div>`:''}
+  ${one?`<h2>Número que salió (Cash 3)</h2><div class="card">${r?`<div class="row sp"><span>Salió el <b style="font-size:22px">${p2(r.n)}</b> <span class="mut">${r.raw&&r.raw.length===3?'(Cash 3: '+r.raw+') ':''}(a ${r.mult})</span></span><button onclick="clearResult()">Cambiar</button></div>
+    ${winners.length?`<table style="margin-top:8px">${winners.map(x=>{const c=cl(x.t.clientId);return `<tr onclick="openTicket('${x.t.id}')"><td>${esc(c?c.name:'?')}</td><td>${money(x.p)}</td><td>${x.t.prizePaid?'✔':'pendiente'}</td></tr>`;}).join('')}<tr><th>Total premios</th><th>${money(winners.reduce((a,x)=>a+x.p,0))}</th><th></th></tr></table>`:'<div class="mut" style="margin-top:6px">Nadie ganó en esta tirada.</div>'}`
+   :`<div class="row"><input id="res" type="number" inputmode="numeric" placeholder="Cash 3 (ej. 599)" maxlength="3"><button class="p" onclick="setResult()">Guardar</button></div>`}</div>`:'<p class="mut">Elige Día o Noche para anotar el número que salió.</p>'}`;
+}
+function gridCanvas(title,g,sold,count){
+  const cw=90,mx=50,top=150,W=cw*10+mx*2,H=top+cw*10+90,cv=document.createElement('canvas');cv.width=W;cv.height=H;
+  const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#000';x.font='bold 40px sans-serif';x.fillText(title,mx,70);
+  x.font='28px sans-serif';x.fillText('Total: '+money(sold)+'   ·   Jugadas: '+count,mx,115);
+  for(let n=0;n<100;n++){const r=Math.floor(n/10),c=n%10,X=mx+c*cw,Y=top+r*cw;
+    x.fillStyle=g[n]?'#dcfce7':'#fff';x.fillRect(X,Y,cw,cw);x.strokeStyle='#888';x.lineWidth=1.5;x.strokeRect(X,Y,cw,cw);
+    x.fillStyle='#555';x.font='20px sans-serif';x.fillText(p2(n),X+5,Y+22);
+    if(g[n]){x.fillStyle='#000';x.font='bold 28px sans-serif';x.textAlign='center';x.fillText(money(g[n]),X+cw/2,Y+68);x.textAlign='left';}}
+  return cv;
+}
+function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();}
+async function shareFile(blob,name){
+  const f=new File([blob],name,{type:blob.type});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:name});return;}catch(e){if(e.name==='AbortError')return;}}
+  dl(blob,name);toast('Archivo descargado');
+}
+function shareImg(){
+  const tks=selTickets(),{g}=gridTotals(tks),sold=tks.reduce((a,t)=>a+total(t),0);
+  gridCanvas(V.date+' · '+(V.draw==='all'?'Día y noche':drawName(V.draw)),g,sold,tks.length).toBlob(b=>shareFile(b,`jugadas-${V.date}-${V.draw}.png`),'image/png');
+}
+function shareCsv(){
+  const tks=selTickets(),{g,c}=gridTotals(tks);
+  const csv='numero,total,veces\n'+g.map((v,i)=>`${p2(i)},${v},${c[i]}`).join('\n')+'\n';
+  shareFile(new Blob([csv],{type:'text/csv'}),`jugadas-${V.date}-${V.draw}.csv`);
+}
+
+/* ---------- Config ---------- */
+function saveCfg(){
+  const m=+$('#mult').value;if(!(m>0)){toast('Pon cuánto paga cada acierto');return;}
+  S.settings.mult=m;S.settings.wa=$('#wa').value.replace(/\D/g,'');S.settings.apiKey=$('#key').value.trim();S.settings.model=$('#model').value.trim()||'gemini-2.5-flash';save();toast('Guardado ✔');render();
+}
+function clientLink(){return new URL('cliente.html',location.href).href+'?pago='+(+S.settings.mult||80)+(S.settings.wa?'&wa='+S.settings.wa:'');}
+async function shareLink(){const u=clientLink();try{if(navigator.share){await navigator.share({title:'VITICA$H',url:u});return;}}catch(e){if(e.name==='AbortError')return;}try{await navigator.clipboard.writeText(u);toast('Enlace copiado');}catch(e){prompt('Copia este enlace:',u);}}
+function backup(){S.lastBackup=Date.now();save();shareFile(new Blob([JSON.stringify(S)],{type:'application/json'}),`loteria-respaldo-${ymd()}.json`);}
+function restore(inp){
+  const f=inp.files[0];if(!f)return;
+  f.text().then(t=>{const j=JSON.parse(t);if(!j.tickets||!j.clients)throw 0;if(!confirm('Esto reemplaza TODOS los datos actuales. ¿Continuar?'))return;S=Object.assign(DEF(),j);save();toast('Datos restaurados');go('jugadas');}).catch(()=>toast('Archivo de respaldo no válido'));
+}
+function wipe(){if(confirm('¿Borrar TODOS los datos de este teléfono?')&&confirm('Última advertencia: no se puede deshacer.')){S=DEF();save();D=null;saveDraft();go('jugadas');}}
+function viewConfig(){
+  return `<h1>Configuración</h1>
+  <div class="card"><label class="mut">Cuánto paga cada acierto (se multiplica por lo jugado)</label><input id="mult" type="number" inputmode="decimal" value="${S.settings.mult}">
+   <label class="mut" style="display:block;margin-top:10px">Llave de Gemini (para leer fotos; opcional)</label><input id="key" type="password" value="${esc(S.settings.apiKey)}" placeholder="Pega aquí la llave de AI Studio">
+   <label class="mut" style="display:block;margin-top:10px">Modelo</label><input id="model" value="${esc(S.settings.model)}">
+   <label class="mut" style="display:block;margin-top:10px">Tu WhatsApp para recibir jugadas (con código de país, solo números)</label><input id="wa" inputmode="numeric" value="${esc(S.settings.wa)}" placeholder="Ej. 5352123456">
+   <button class="p" style="width:100%;margin-top:10px" onclick="saveCfg()">Guardar</button>
+   <div class="mut" style="margin-top:8px">Leer fotos necesita internet solo en ese momento. Todo lo demás funciona sin conexión.</div></div>
+  <h2>Enlace para tus clientes</h2><div class="card"><div class="mut" style="word-break:break-all">${esc(clientLink())}</div><button class="p" style="width:100%;margin-top:8px" onclick="shareLink()">📤 Compartir enlace</button><div class="mut" style="margin-top:6px">Ellos arman su jugada y te la mandan por WhatsApp. Ya lleva tu número y el pago por acierto.</div></div>
+  <h2>Copia de seguridad</h2><div class="card"><div class="mut">Último respaldo: ${S.lastBackup?new Date(S.lastBackup).toLocaleString('es'):'nunca'}</div>
+   <button class="p" style="width:100%;margin:8px 0" onclick="backup()">📤 Hacer respaldo (mandar por WhatsApp)</button>
+   <label class="btn" style="width:100%;text-align:center">📥 Restaurar respaldo<input type="file" accept=".json,application/json" hidden onchange="restore(this)"></label></div>
+  <button class="d" style="width:100%;margin-top:14px" onclick="wipe()">Borrar todos los datos</button>`;
+}
+
+/* ---------- Inicio ---------- */
+(function cleanup(){const lim=addDays(ymd(),-30);let ch=false;S.tickets.forEach(t=>{if(t.photoId&&t.date<lim){delPhoto(t.photoId);t.photoId=null;ch=true;}});if(ch)save();})();
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+render();
+</script></body></html>
